@@ -4,6 +4,7 @@ import {
 	App,
 	Notice,
 	PluginSettingTab,
+	SecretComponent,
 	Setting,
 	type SettingDefinition,
 	type SettingDefinitionItem,
@@ -16,7 +17,24 @@ import type LockstepPlugin from "./main";
 
 export interface SyncSettings {
 	serverUrl: string;
-	token: string;
+	/**
+	 * The ID of the secret in Obsidian's secret storage that holds the device token,
+	 * never the token itself.
+	 *
+	 * The token belongs to this one device and is revocable on its own, so it lives in
+	 * storage that stays on the device. The passphrase below is the opposite: the same
+	 * on every device and secret only from the server, so the settings file is fine.
+	 */
+	tokenSecretId: string;
+	/**
+	 * Held here for the engine and the client, but saved only in Obsidian's local
+	 * storage on this device, never in the settings file.
+	 *
+	 * It is the author the server records on every change, and a change whose
+	 * revision and author match is skipped as the echo of this device's own upload.
+	 * Two devices sharing a settings file, and so a name, would skip each other's
+	 * edits.
+	 */
 	deviceName: string;
 	/** Paths that never leave this device, whatever else is configured. */
 	excludes: string[];
@@ -46,7 +64,7 @@ export function defaultExcludes(configDir: string): string[] {
 
 export const DEFAULT_SETTINGS: SyncSettings = {
 	serverUrl: "",
-	token: "",
+	tokenSecretId: "",
 	deviceName: "",
 	// Filled in at load from the vault's configuration folder; see defaultExcludes.
 	excludes: [".trash/"],
@@ -412,18 +430,17 @@ export class SyncSettingsTab extends PluginSettingTab {
 			{
 				name: t("settings.token.name"),
 				desc: t("settings.token.desc"),
-				// A password field, which the text control does not offer.
+				// The secret picker needs the App, which the declarative controls do not
+				// pass, so it is a render row.
 				render: (setting) => {
-					setting.addText((text) => {
-						text.inputEl.type = "password";
-						text
-							.setPlaceholder("obs_…")
-							.setValue(this.plugin.settings.token)
-							.onChange((v) => {
-								this.plugin.settings.token = v.trim();
+					setting.addComponent((el) =>
+						new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.tokenSecretId)
+							.onChange((id) => {
+								this.plugin.settings.tokenSecretId = id;
 								void this.plugin.saveSettings();
-							});
-					});
+							}),
+					);
 				},
 			},
 			{

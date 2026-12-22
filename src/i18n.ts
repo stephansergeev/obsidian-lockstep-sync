@@ -18,14 +18,14 @@ const en: Dict = {
 	"settings.serverUrl.desc": "For example https://sync.example.com — without the trailing /v1.",
 	"settings.token.name": "Device token",
 	"settings.token.desc":
-		"Issued by sync-server token add --name <device>. Shown once, on the server.",
+		"Issued by sync-server token add --name <device>, or filled in by a setup link. Kept in Obsidian's secret storage on this device under the name chosen here; the settings file holds only that name.",
 	"settings.serverVault.name": "Syncing with vault",
 	"settings.serverVault.desc":
 		"The name this vault has on the server, which is set when its first token is issued. It is unrelated to what the vault is called in Obsidian: that name never leaves the device.",
 	"settings.serverVault.unknown": "not connected",
 	"settings.device.name": "Device name",
 	"settings.device.desc":
-		"Used in conflict copy names, so you can tell which device an edit came from.",
+		"Used in conflict copy names, so you can tell which device an edit came from. Kept on this device only, not in the settings file.",
 	"settings.excludes.name": "Exclusions",
 	"settings.excludes.desc": "One path or prefix per line. These files never leave this device.",
 
@@ -213,14 +213,14 @@ const ru: Dict = {
 	"settings.serverUrl.desc": "Например https://sync.example.com — без /v1 на конце.",
 	"settings.token.name": "Токен устройства",
 	"settings.token.desc":
-		"Выдаётся командой sync-server token add --name <устройство>. Показывается один раз.",
+		"Выдаётся командой sync-server token add --name <устройство> или заполняется ссылкой настройки. Хранится в хранилище секретов Obsidian на этом устройстве под выбранным здесь именем; в файле настроек только это имя.",
 	"settings.serverVault.name": "Синхронизируется с волтом",
 	"settings.serverVault.desc":
 		"Имя этого волта на сервере, оно задаётся при выдаче первого токена. С именем волта в Obsidian не связано никак: то имя устройство никуда не отправляет.",
 	"settings.serverVault.unknown": "нет соединения",
 	"settings.device.name": "Имя устройства",
 	"settings.device.desc":
-		"Подставляется в имена конфликтных копий, чтобы было видно, откуда правка.",
+		"Подставляется в имена конфликтных копий, чтобы было видно, откуда правка. Хранится только на этом устройстве, не в файле настроек.",
 	"settings.excludes.name": "Исключения",
 	"settings.excludes.desc": "По строке на путь или префикс. Эти файлы не уезжают с устройства.",
 

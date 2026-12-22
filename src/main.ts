@@ -10,6 +10,8 @@ import { VaultCipher, WrongPassphrase, plaintext, type Cipher, type PathCipher, 
 import { t } from "./i18n";
 import { LocalIndex } from "./index-store";
 import { conflictName, defaultDeviceName, sha256, toNFC } from "./paths";
+import { DEVICE_NAME_KEY, loadDeviceName } from "./local-settings";
+import { migrateToken, readToken, storeToken } from "./secrets";
 import { SyncEngine, type SyncReport } from "./sync-engine";
 import { DEFAULT_SETTINGS, SyncSettingsTab, type SyncSettings, defaultExcludes } from "./settings";
 
@@ -61,6 +63,12 @@ export default class LockstepPlugin extends Plugin {
 	private settledPassphrase: string | null = null;
 	/** Which vault on the server this device is bound to, as the server names it. */
 	private serverVault = "";
+	/**
+	 * A token an older version left in the settings file that the secret store
+	 * refused to take. It stays in the file for the next launch to try again, and is
+	 * used meanwhile, or leaving it there would stop this device syncing.
+	 */
+	private unmovedToken = "";
 	/** Whether the bound server vault holds nothing yet. Cached once it is false. */
 	private serverEmpty: boolean | null = null;
 	/** How many files the server reported last time it was asked. */
@@ -243,21 +251,30 @@ export default class LockstepPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = (await this.loadData()) as Partial<SyncSettings> | null;
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
-		// The configuration folder is .obsidian by default and something else when
-		// the person chose so, and window state lives inside it under either name.
-		if (!saved?.excludes) this.settings.excludes = defaultExcludes(this.app.vault.configDir);
+		const saved = ((await this.loadData()) as Record<string, unknown> | null) ?? {};
+		// Values an older version kept in the file that belong to this device alone.
+		// They should be gone from disk on the first launch, not on the first settings
+		// change, so the file is saved at once if either moved.
+		const tokenMoved = migrateToken(saved, this.app.secretStorage, this.app.vault.getName());
 		// Named for what this device is, so nobody has to correct an assumption about
 		// what they own before they can start. Whatever they type instead wins.
-		if (!this.settings.deviceName) {
-			this.settings.deviceName = defaultDeviceName();
-			await this.saveData(this.settings);
-		}
+		const device = loadDeviceName(saved, this.app, defaultDeviceName);
+		if (tokenMoved || device.changed) await this.saveData(saved);
+		this.unmovedToken = typeof saved["token"] === "string" ? saved["token"].trim() : "";
+		delete saved["token"];
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved, { deviceName: device.name }) as SyncSettings;
+		// The configuration folder is .obsidian by default and something else when
+		// the person chose so, and window state lives inside it under either name.
+		if (!saved["excludes"]) this.settings.excludes = defaultExcludes(this.app.vault.configDir);
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData(this.settings);
+		// Everything but the device name goes to the settings file. The name stays on
+		// this device: two devices sharing one would each skip the other's changes as
+		// echoes of their own uploads.
+		const { deviceName, ...persisted } = this.settings;
+		await this.saveData(this.unmovedToken ? { ...persisted, token: this.unmovedToken } : persisted);
+		this.app.saveLocalStorage(DEVICE_NAME_KEY, deviceName);
 		this.engine?.updateSettings(this.settings);
 	}
 
@@ -584,8 +601,24 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
+		// Never into the secret the setting points at: somebody may have picked one
+		// that belongs to another plugin, and storeToken writes over nothing that
+		// holds a different value.
+		let tokenId: string;
+		try {
+			tokenId = storeToken(this.app.secretStorage, token, this.app.vault.getName());
+		} catch (e) {
+			new Notice(
+				t("notice.error", { what: t("add.title"), message: e instanceof Error ? e.message : String(e) }),
+				10000,
+			);
+			return;
+		}
 		this.settings.serverUrl = url;
-		this.settings.token = token;
+		this.settings.tokenSecretId = tokenId;
+		// Left over from a refused move, and older than the token just stored: saved
+		// again, the next launch would move it in and point the setting back at it.
+		this.unmovedToken = "";
 		this.announcedUnreachable = false;
 		this.serverEmpty = null;
 		this.announcedEncryptedVault = false;
@@ -707,8 +740,14 @@ export default class LockstepPlugin extends Plugin {
 		this.statusBar?.setText(parts.join(" · "));
 	}
 
+	/** Read on every use, so picking another secret in the settings takes effect at once. */
+	private token(): string {
+		return readToken(this.app.secretStorage, this.settings.tokenSecretId) || this.unmovedToken;
+	}
+
 	private client(complain = true): SyncClient | null {
-		if (!this.settings.serverUrl || !this.settings.token) {
+		const token = this.token();
+		if (!this.settings.serverUrl || !token) {
 			if (complain) new Notice(t("notice.noConfig"));
 			return null;
 		}
@@ -724,7 +763,7 @@ export default class LockstepPlugin extends Plugin {
 		}
 		return new SyncClient(
 			this.settings.serverUrl,
-			this.settings.token,
+			token,
 			this.settings.deviceName,
 			this.pathCipher,
 		);
@@ -876,7 +915,7 @@ export default class LockstepPlugin extends Plugin {
 			if (!quiet) new Notice(t("encryption.busy"));
 			return;
 		}
-		const plain = new SyncClient(this.settings.serverUrl, this.settings.token, this.settings.deviceName, null);
+		const plain = new SyncClient(this.settings.serverUrl, this.token(), this.settings.deviceName, null);
 		const started = Date.now();
 		this.setStatus(t("encryption.encrypting"));
 		this.showProgress(t("encryption.encrypting"));
