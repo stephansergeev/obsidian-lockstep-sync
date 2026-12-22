@@ -25,6 +25,7 @@ export class FakeVault {
 			rename: (from, to) => this.rename(from, to),
 			list: (p) => this.list(p),
 			rmdir: (p, recursive) => this.rmdir(p, recursive),
+			stat: (p) => this.stat(p),
 		};
 	}
 
@@ -38,6 +39,15 @@ export class FakeVault {
 			return true;
 		} catch {
 			return false;
+		}
+	}
+
+	async stat(p) {
+		try {
+			const st = await fs.stat(this.full(p));
+			return { type: st.isDirectory() ? "folder" : "file", size: st.size, mtime: st.mtimeMs, ctime: st.ctimeMs };
+		} catch {
+			return null;
 		}
 	}
 

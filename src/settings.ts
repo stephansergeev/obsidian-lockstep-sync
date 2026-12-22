@@ -9,7 +9,9 @@ import {
 	type SettingDefinition,
 	type SettingDefinitionItem,
 } from "obsidian";
+import { ConfigPreviewModal } from "./config-preview-modal";
 import { otherSideLabel } from "./conflict-notice";
+import { loadConfigSyncEnabled } from "./local-settings";
 import { t } from "./i18n";
 import { defaultDeviceName } from "./paths";
 import { judgePassphrase } from "./crypto";
@@ -26,6 +28,12 @@ export interface SyncSettings {
 	 * on every device and secret only from the server, so the settings file is fine.
 	 */
 	tokenSecretId: string;
+	/**
+	 * The secret holding this device's token for the config vault, the separate
+	 * server vault the configuration folder syncs to. An ID, like tokenSecretId.
+	 * Whether this device syncs that folder at all is kept on the device.
+	 */
+	configTokenSecretId: string;
 	/**
 	 * Held here for the engine and the client, but saved only in Obsidian's local
 	 * storage on this device, never in the settings file.
@@ -65,6 +73,7 @@ export function defaultExcludes(configDir: string): string[] {
 export const DEFAULT_SETTINGS: SyncSettings = {
 	serverUrl: "",
 	tokenSecretId: "",
+	configTokenSecretId: "",
 	deviceName: "",
 	// Filled in at load from the vault's configuration folder; see defaultExcludes.
 	excludes: [".trash/"],
@@ -163,6 +172,12 @@ export class SyncSettingsTab extends PluginSettingTab {
 				name: "",
 				desc: this.plugin.statusLine(),
 				searchable: false,
+			},
+			// Last: opt-in, and set up once per device.
+			{
+				type: "group",
+				heading: t("config.section"),
+				items: this.configItems(),
 			},
 		];
 	}
@@ -401,6 +416,60 @@ export class SyncSettingsTab extends PluginSettingTab {
 	private progressLine(row: Setting): HTMLElement {
 		row.settingEl.addClass("lockstep-row-stacked");
 		return row.settingEl.createDiv({ cls: "lockstep-progress" });
+	}
+
+	// --- the configuration folder, synced to its own server vault ----------------
+
+	private configItems(): SettingDefinition[] {
+		return [
+			{
+				name: t("config.token.name"),
+				desc: t("config.token.desc"),
+				render: (setting) => {
+					setting.addComponent((el) =>
+						new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.configTokenSecretId)
+							.onChange((id) => {
+								// Another token may open another config vault, which this
+								// device's index knows nothing about: off, and preview again.
+								if (id !== this.plugin.settings.configTokenSecretId) this.plugin.configSync.disable();
+								this.plugin.settings.configTokenSecretId = id;
+								void this.plugin.saveSettings().then(() => this.update());
+							}),
+					);
+				},
+			},
+			{
+				name: t("config.toggle.name"),
+				render: (setting) => this.renderConfigToggle(setting),
+			},
+		];
+	}
+
+	private renderConfigToggle(setting: Setting): void {
+		const config = this.plugin.configSync;
+		if (loadConfigSyncEnabled(this.app)) {
+			setting.setDesc(t("config.toggle.descOn"));
+			setting.addButton((b) =>
+				b.setButtonText(t("config.toggle.off")).onClick(() => {
+					config.disable();
+					this.update();
+				}),
+			);
+			return;
+		}
+		setting.setDesc(config.client() ? t("config.toggle.descOff") : t("config.toggle.noToken"));
+		setting.addButton((b) =>
+			b
+				.setButtonText(t("config.toggle.preview"))
+				.setDisabled(!config.client())
+				.onClick(() =>
+					new ConfigPreviewModal(this.app, config, () => {
+						this.update();
+						void this.plugin.firstConfigRun();
+					}).open(),
+				),
+		);
 	}
 
 	// --- everything typed once and rarely again, most-touched first --------------

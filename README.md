@@ -117,6 +117,22 @@ docker run --rm -v /your/data:/data ghcr.io/stephansergeev/obsidian-lockstep-syn
   token add --vault work --name laptop
 ```
 
+## Syncing the .obsidian folder
+
+Settings, themes, snippets, hotkeys and plugins live in the vault's `.obsidian` folder,
+which the ordinary sync leaves alone. Each device can opt in to syncing it, into a
+separate server vault with its own token:
+
+```bash
+sync-server token add --vault notes-config --name laptop
+```
+
+Pick that token under *Configuration sync* at the bottom of Lockstep's settings and press
+*Preview*. It lists what the first sync would download, upload or leave alone, and if
+files differ on both sides, you choose once which side wins; the other version is
+backed up. Files over 10 MB have to be excluded before anything syncs. Details and current limits:
+[spec/config-sync.md](spec/config-sync.md).
+
 ## Install the plugin
 
 Settings → Community plugins → Browse → **Lockstep Sync** → Install → Enable. Or from the

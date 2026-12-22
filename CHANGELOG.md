@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+The `.obsidian` folder can sync now, opted into per device. It goes to a separate
+server vault with its own token, so devices that have not opted in, and older plugin
+versions, never see it, and the server needs no update. Turning it on starts with a
+preview of what the first sync would do. When files differ on both sides, one choice
+covers all of them, the server's versions or this device's, and the version that loses
+is backed up on the device. Files over 10 MB have to be added to the exclusions;
+until they are, config sync stops and says so. Deleted config files have
+their own trash, under the command "Restore deleted files in the .obsidian folder".
+How it works and what it does not do yet: spec/config-sync.md.
+
 ## 1.0.10
 
 A file created again at a path that had been deleted never reached the server, and

@@ -39,3 +39,18 @@ export function loadDeviceName(
 	store.saveLocalStorage(DEVICE_NAME_KEY, name);
 	return { name, changed };
 }
+
+/**
+ * Whether this device syncs the configuration folder. On the device, not in
+ * data.json: that file itself syncs once this is on, and each device opts in
+ * after reviewing its own preview.
+ */
+export const CONFIG_SYNC_KEY = "lockstep-sync-config-enabled";
+
+export function loadConfigSyncEnabled(store: LocalStore): boolean {
+	return store.loadLocalStorage(CONFIG_SYNC_KEY) === true;
+}
+
+export function saveConfigSyncEnabled(store: LocalStore, on: boolean): void {
+	store.saveLocalStorage(CONFIG_SYNC_KEY, on ? true : null);
+}

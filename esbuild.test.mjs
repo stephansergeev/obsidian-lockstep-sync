@@ -9,6 +9,7 @@ await esbuild.build({
 		"src/index-store.ts",
 		"src/secrets.ts",
 		"src/local-settings.ts",
+		"src/config-sync.ts",
 	],
 	bundle: true,
 	format: "esm",
