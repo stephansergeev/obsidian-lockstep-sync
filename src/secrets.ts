@@ -3,11 +3,11 @@
 import type { SecretStorage } from "obsidian";
 
 /**
- * Every secret ID this plugin creates starts with this, and only those IDs are ever
- * written to. Somebody can point the setting at any other secret; the plugin reads
- * it but never overwrites it, because it may belong to another plugin.
+ * Where the device token goes when nothing else already holds that ID: the plain
+ * name on nearly every device, the same on each, so a settings file shared between
+ * machines comes out identical from all of them.
  */
-export const TOKEN_ID_PREFIX = "lockstep-sync-token-";
+export const TOKEN_ID = "lockstep-sync-token";
 
 /** Only the two calls the plugin makes, so a test can hand in a plain object. */
 export type SecretStore = Pick<SecretStorage, "getSecret" | "setSecret">;
@@ -29,20 +29,26 @@ export function randomSuffix(): string {
 }
 
 /**
- * Where this vault's token is written: the ID already selected if the plugin made
- * it, otherwise a new one.
+ * Store a token and return the ID it went under. The plain ID if it is empty or
+ * already holds this very token, otherwise a new one beside it.
  *
- * One fixed ID for every vault would be simpler, and wrong on a phone: secret
- * storage there has been reported to be shared by every vault on the device, so a
- * setup link opened in one vault would hand its token to all of them, and another
- * vault would quietly start syncing into the wrong server vault. The vault's name
- * is in the ID so the entries can be told apart in Obsidian's Keychain settings,
- * and the random part because two vaults in different folders can share a name.
- * The ID is chosen once and kept in the settings, so renaming the vault later
- * changes nothing.
+ * Nothing is ever written over a different value. Secret storage on a phone has
+ * been reported to be shared by every vault on the device, so the plain ID holding
+ * some other token may well mean another vault is syncing with it, and replacing it
+ * would quietly send that vault into the wrong server vault. The cost is that
+ * pairing a vault again leaves its old token behind in Obsidian's Keychain settings,
+ * where it can be deleted; that is visible, and an overwrite would not be.
+ *
+ * The fallback carries the vault's name so the entries can be told apart in the
+ * Keychain, and a random part because two vaults in different folders can share a
+ * name. Throws whatever the store throws.
  */
-export function tokenIdFor(currentId: string, vaultName: string, random: () => string = randomSuffix): string {
-	if (currentId.startsWith(TOKEN_ID_PREFIX)) return currentId;
+export function storeToken(
+	store: SecretStore,
+	token: string,
+	vaultName: string,
+	random: () => string = randomSuffix,
+): string {
 	// IDs are lowercase letters, digits and dashes; a name with none of those, in
 	// Cyrillic say, simply contributes nothing.
 	const slug = vaultName
@@ -50,7 +56,20 @@ export function tokenIdFor(currentId: string, vaultName: string, random: () => s
 		.replace(/[^a-z0-9]+/g, "-")
 		.slice(0, 40)
 		.replace(/^-+|-+$/g, "");
-	return `${TOKEN_ID_PREFIX}${slug ? `${slug}-` : ""}${random()}`;
+	let id = TOKEN_ID;
+	// A clash of the random part is one in 65536 and is checked like any other; the
+	// bound only stops a broken random source from spinning forever.
+	for (let tries = 0; !free(store, id, token); tries++) {
+		if (tries === 16) throw new Error("no free secret ID for the device token");
+		id = `${TOKEN_ID}-${slug ? `${slug}-` : ""}${random()}`;
+	}
+	store.setSecret(id, token);
+	return id;
+}
+
+function free(store: SecretStore, id: string, token: string): boolean {
+	const held = readToken(store, id);
+	return held === "" || held === token;
 }
 
 /**
@@ -78,10 +97,9 @@ export function migrateToken(
 	}
 	// A file holding both a token and an ID came from a downgrade, and the token the
 	// older version wrote is the newer one, so the setting follows it.
-	const current = typeof saved["tokenSecretId"] === "string" ? saved["tokenSecretId"] : "";
-	const id = tokenIdFor(current, vaultName, random);
+	let id: string;
 	try {
-		store.setSecret(id, token);
+		id = storeToken(store, token, vaultName, random);
 	} catch {
 		return false;
 	}

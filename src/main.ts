@@ -10,7 +10,7 @@ import { VaultCipher, WrongPassphrase, plaintext, type Cipher, type PathCipher, 
 import { t } from "./i18n";
 import { LocalIndex } from "./index-store";
 import { conflictName, defaultDeviceName, sha256, toNFC } from "./paths";
-import { migrateToken, readToken, tokenIdFor } from "./secrets";
+import { migrateToken, readToken, storeToken } from "./secrets";
 import { SyncEngine, type SyncReport } from "./sync-engine";
 import { DEFAULT_SETTINGS, SyncSettingsTab, type SyncSettings, defaultExcludes } from "./settings";
 
@@ -588,12 +588,12 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
-		// Only ever into an ID this plugin made for this vault: a secret somebody
-		// picked may belong to another plugin, and a link opened here must never
-		// overwrite somebody else's credential.
-		const tokenId = tokenIdFor(this.settings.tokenSecretId, this.app.vault.getName());
+		// Never into the secret the setting points at: somebody may have picked one
+		// that belongs to another plugin, and storeToken writes over nothing that
+		// holds a different value.
+		let tokenId: string;
 		try {
-			this.app.secretStorage.setSecret(tokenId, token);
+			tokenId = storeToken(this.app.secretStorage, token, this.app.vault.getName());
 		} catch (e) {
 			new Notice(
 				t("notice.error", { what: t("add.title"), message: e instanceof Error ? e.message : String(e) }),
