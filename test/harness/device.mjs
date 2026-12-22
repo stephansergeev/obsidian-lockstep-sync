@@ -111,7 +111,6 @@ export async function makeDevice(server, name, token, options = {}) {
 
 	const settings = {
 		serverUrl: server.url,
-		token,
 		deviceName: name,
 		excludes: [".index/"],
 		autoSync: true,

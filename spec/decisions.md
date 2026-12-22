@@ -67,7 +67,10 @@ version written. Nothing is overwritten silently anywhere.
 **Whether to sync `.obsidian/`.** Exclusions currently hold `workspace.json`,
 `workspace-mobile.json` and `.trash/`. The question is whether to carry settings and plugins
 wholesale, which is convenient but wrong when the plugin sets differ between desktop and
-mobile.
+mobile. Either way, values that belong to one device stay out of the plugin's settings
+file: its name in Obsidian's local storage and its token in Obsidian's secret storage. A
+settings file carried between devices then cannot make two of them the same device, or
+hand one device's credential to another.
 
 **Whether the attachment limit is hard or a warning.** It is hard right now, 512 MB, behind
 the `--max-upload` flag.
