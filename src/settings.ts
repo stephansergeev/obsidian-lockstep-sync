@@ -18,14 +18,14 @@ import type LockstepPlugin from "./main";
 export interface SyncSettings {
 	serverUrl: string;
 	/**
-	 * The name of the secret in Obsidian's secret storage that holds the device token,
+	 * The ID of the secret in Obsidian's secret storage that holds the device token,
 	 * never the token itself.
 	 *
 	 * The token belongs to this one device and is revocable on its own, so it lives in
 	 * storage that stays on the device. The passphrase below is the opposite: the same
 	 * on every device and secret only from the server, so the settings file is fine.
 	 */
-	tokenSecret: string;
+	tokenSecretId: string;
 	deviceName: string;
 	/** Paths that never leave this device, whatever else is configured. */
 	excludes: string[];
@@ -55,7 +55,7 @@ export function defaultExcludes(configDir: string): string[] {
 
 export const DEFAULT_SETTINGS: SyncSettings = {
 	serverUrl: "",
-	tokenSecret: "",
+	tokenSecretId: "",
 	deviceName: "",
 	// Filled in at load from the vault's configuration folder; see defaultExcludes.
 	excludes: [".trash/"],
@@ -426,9 +426,9 @@ export class SyncSettingsTab extends PluginSettingTab {
 				render: (setting) => {
 					setting.addComponent((el) =>
 						new SecretComponent(this.app, el)
-							.setValue(this.plugin.settings.tokenSecret)
-							.onChange((name) => {
-								this.plugin.settings.tokenSecret = name;
+							.setValue(this.plugin.settings.tokenSecretId)
+							.onChange((id) => {
+								this.plugin.settings.tokenSecretId = id;
 								void this.plugin.saveSettings();
 							}),
 					);

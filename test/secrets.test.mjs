@@ -19,20 +19,20 @@ test("an old token moves into the store and out of the file", () => {
 	const saved = { serverUrl: "https://sync.example.com", token: " obs_abc " };
 	assert.equal(migrateToken(saved, store), true);
 	assert.equal("token" in saved, false);
-	assert.equal(saved.tokenSecret, DEFAULT_TOKEN_SECRET);
+	assert.equal(saved.tokenSecretId, DEFAULT_TOKEN_SECRET);
 	assert.equal(store.secrets.get(DEFAULT_TOKEN_SECRET), "obs_abc");
-	assert.equal(readToken(store, saved.tokenSecret), "obs_abc");
+	assert.equal(readToken(store, saved.tokenSecretId), "obs_abc");
 });
 
-test("a token left by a downgrade wins over the name already there", () => {
+test("a token left by a downgrade wins over the ID already there", () => {
 	// An older version keeps unknown keys, so a file can hold both. The token it
-	// wrote is the newer one, and the name has to follow it.
+	// wrote is the newer one, and the ID has to follow it.
 	const store = memoryStore();
 	store.setSecret("my-shared-token", "obs_old");
-	const saved = { tokenSecret: "my-shared-token", token: "obs_new" };
+	const saved = { tokenSecretId: "my-shared-token", token: "obs_new" };
 	assert.equal(migrateToken(saved, store), true);
-	assert.equal(saved.tokenSecret, DEFAULT_TOKEN_SECRET);
-	assert.equal(readToken(store, saved.tokenSecret), "obs_new");
+	assert.equal(saved.tokenSecretId, DEFAULT_TOKEN_SECRET);
+	assert.equal(readToken(store, saved.tokenSecretId), "obs_new");
 	assert.equal(store.secrets.get("my-shared-token"), "obs_old", "someone else's secret is untouched");
 });
 
@@ -51,7 +51,7 @@ test("an empty leftover key is dropped without writing a secret", () => {
 	assert.equal(migrateToken(saved, store), true);
 	assert.equal("token" in saved, false);
 	assert.equal(store.secrets.size, 0);
-	assert.equal(saved.tokenSecret, undefined);
+	assert.equal(saved.tokenSecretId, undefined);
 });
 
 test("a store that refuses leaves the token where it was", () => {
@@ -64,10 +64,10 @@ test("a store that refuses leaves the token where it was", () => {
 	const saved = { token: "obs_abc" };
 	assert.equal(migrateToken(saved, store), false);
 	assert.equal(saved.token, "obs_abc");
-	assert.equal(saved.tokenSecret, undefined);
+	assert.equal(saved.tokenSecretId, undefined);
 });
 
-test("no name, or a name with nothing behind it, reads as no token", () => {
+test("no ID, or an ID with nothing behind it, reads as no token", () => {
 	const store = memoryStore();
 	assert.equal(readToken(store, ""), "");
 	assert.equal(readToken(store, "missing-here"), "");

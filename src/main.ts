@@ -588,7 +588,7 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
-		// Always under the plugin's own name, not whichever secret the setting points
+		// Always under the plugin's own ID, not whichever secret the setting points
 		// at: that one may be shared with another plugin, and a link opened here must
 		// never overwrite somebody else's credential.
 		try {
@@ -601,7 +601,7 @@ export default class LockstepPlugin extends Plugin {
 			return;
 		}
 		this.settings.serverUrl = url;
-		this.settings.tokenSecret = DEFAULT_TOKEN_SECRET;
+		this.settings.tokenSecretId = DEFAULT_TOKEN_SECRET;
 		this.announcedUnreachable = false;
 		this.serverEmpty = null;
 		this.announcedEncryptedVault = false;
@@ -725,7 +725,7 @@ export default class LockstepPlugin extends Plugin {
 
 	/** Read on every use, so picking another secret in the settings takes effect at once. */
 	private token(): string {
-		return readToken(this.app.secretStorage, this.settings.tokenSecret);
+		return readToken(this.app.secretStorage, this.settings.tokenSecretId);
 	}
 
 	private client(complain = true): SyncClient | null {
