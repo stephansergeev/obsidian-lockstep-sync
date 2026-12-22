@@ -10,7 +10,7 @@ import { VaultCipher, WrongPassphrase, plaintext, type Cipher, type PathCipher, 
 import { t } from "./i18n";
 import { LocalIndex } from "./index-store";
 import { conflictName, defaultDeviceName, sha256, toNFC } from "./paths";
-import { DEFAULT_TOKEN_SECRET, migrateToken, readToken } from "./secrets";
+import { migrateToken, readToken, tokenIdFor } from "./secrets";
 import { SyncEngine, type SyncReport } from "./sync-engine";
 import { DEFAULT_SETTINGS, SyncSettingsTab, type SyncSettings, defaultExcludes } from "./settings";
 
@@ -247,7 +247,7 @@ export default class LockstepPlugin extends Plugin {
 		const saved = (await this.loadData()) as Record<string, unknown> | null;
 		// Before anything else touches the file: a token an older version left in it
 		// should be gone from disk on the first launch, not on the first settings change.
-		if (saved && migrateToken(saved, this.app.secretStorage)) await this.saveData(saved);
+		if (saved && migrateToken(saved, this.app.secretStorage, this.app.vault.getName())) await this.saveData(saved);
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {}) as SyncSettings;
 		// The configuration folder is .obsidian by default and something else when
 		// the person chose so, and window state lives inside it under either name.
@@ -588,11 +588,12 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
-		// Always under the plugin's own ID, not whichever secret the setting points
-		// at: that one may be shared with another plugin, and a link opened here must
-		// never overwrite somebody else's credential.
+		// Only ever into an ID this plugin made for this vault: a secret somebody
+		// picked may belong to another plugin, and a link opened here must never
+		// overwrite somebody else's credential.
+		const tokenId = tokenIdFor(this.settings.tokenSecretId, this.app.vault.getName());
 		try {
-			this.app.secretStorage.setSecret(DEFAULT_TOKEN_SECRET, token);
+			this.app.secretStorage.setSecret(tokenId, token);
 		} catch (e) {
 			new Notice(
 				t("notice.error", { what: t("add.title"), message: e instanceof Error ? e.message : String(e) }),
@@ -601,7 +602,7 @@ export default class LockstepPlugin extends Plugin {
 			return;
 		}
 		this.settings.serverUrl = url;
-		this.settings.tokenSecretId = DEFAULT_TOKEN_SECRET;
+		this.settings.tokenSecretId = tokenId;
 		this.announcedUnreachable = false;
 		this.serverEmpty = null;
 		this.announcedEncryptedVault = false;
