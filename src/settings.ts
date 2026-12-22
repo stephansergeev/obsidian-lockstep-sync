@@ -4,6 +4,7 @@ import {
 	App,
 	Notice,
 	PluginSettingTab,
+	SecretComponent,
 	Setting,
 	type SettingDefinition,
 	type SettingDefinitionItem,
@@ -16,7 +17,15 @@ import type LockstepPlugin from "./main";
 
 export interface SyncSettings {
 	serverUrl: string;
-	token: string;
+	/**
+	 * The name of the secret in Obsidian's secret storage that holds the device token,
+	 * never the token itself.
+	 *
+	 * The token belongs to this one device and is revocable on its own, so it lives in
+	 * storage that stays on the device. The passphrase below is the opposite: the same
+	 * on every device and secret only from the server, so the settings file is fine.
+	 */
+	tokenSecret: string;
 	deviceName: string;
 	/** Paths that never leave this device, whatever else is configured. */
 	excludes: string[];
@@ -46,7 +55,7 @@ export function defaultExcludes(configDir: string): string[] {
 
 export const DEFAULT_SETTINGS: SyncSettings = {
 	serverUrl: "",
-	token: "",
+	tokenSecret: "",
 	deviceName: "",
 	// Filled in at load from the vault's configuration folder; see defaultExcludes.
 	excludes: [".trash/"],
@@ -412,18 +421,17 @@ export class SyncSettingsTab extends PluginSettingTab {
 			{
 				name: t("settings.token.name"),
 				desc: t("settings.token.desc"),
-				// A password field, which the text control does not offer.
+				// The secret picker needs the App, which the declarative controls do not
+				// pass, so it is a render row.
 				render: (setting) => {
-					setting.addText((text) => {
-						text.inputEl.type = "password";
-						text
-							.setPlaceholder("obs_…")
-							.setValue(this.plugin.settings.token)
-							.onChange((v) => {
-								this.plugin.settings.token = v.trim();
+					setting.addComponent((el) =>
+						new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.tokenSecret)
+							.onChange((name) => {
+								this.plugin.settings.tokenSecret = name;
 								void this.plugin.saveSettings();
-							});
-					});
+							}),
+					);
 				},
 			},
 			{

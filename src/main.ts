@@ -10,6 +10,7 @@ import { VaultCipher, WrongPassphrase, plaintext, type Cipher, type PathCipher, 
 import { t } from "./i18n";
 import { LocalIndex } from "./index-store";
 import { conflictName, defaultDeviceName, sha256, toNFC } from "./paths";
+import { DEFAULT_TOKEN_SECRET, migrateToken, readToken } from "./secrets";
 import { SyncEngine, type SyncReport } from "./sync-engine";
 import { DEFAULT_SETTINGS, SyncSettingsTab, type SyncSettings, defaultExcludes } from "./settings";
 
@@ -243,8 +244,11 @@ export default class LockstepPlugin extends Plugin {
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = (await this.loadData()) as Partial<SyncSettings> | null;
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
+		const saved = (await this.loadData()) as Record<string, unknown> | null;
+		// Before anything else touches the file: a token an older version left in it
+		// should be gone from disk on the first launch, not on the first settings change.
+		if (saved && migrateToken(saved, this.app.secretStorage)) await this.saveData(saved);
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {}) as SyncSettings;
 		// The configuration folder is .obsidian by default and something else when
 		// the person chose so, and window state lives inside it under either name.
 		if (!saved?.excludes) this.settings.excludes = defaultExcludes(this.app.vault.configDir);
@@ -584,8 +588,20 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
+		// Always under the plugin's own name, not whichever secret the setting points
+		// at: that one may be shared with another plugin, and a link opened here must
+		// never overwrite somebody else's credential.
+		try {
+			this.app.secretStorage.setSecret(DEFAULT_TOKEN_SECRET, token);
+		} catch (e) {
+			new Notice(
+				t("notice.error", { what: t("add.title"), message: e instanceof Error ? e.message : String(e) }),
+				10000,
+			);
+			return;
+		}
 		this.settings.serverUrl = url;
-		this.settings.token = token;
+		this.settings.tokenSecret = DEFAULT_TOKEN_SECRET;
 		this.announcedUnreachable = false;
 		this.serverEmpty = null;
 		this.announcedEncryptedVault = false;
@@ -707,8 +723,14 @@ export default class LockstepPlugin extends Plugin {
 		this.statusBar?.setText(parts.join(" · "));
 	}
 
+	/** Read on every use, so picking another secret in the settings takes effect at once. */
+	private token(): string {
+		return readToken(this.app.secretStorage, this.settings.tokenSecret);
+	}
+
 	private client(complain = true): SyncClient | null {
-		if (!this.settings.serverUrl || !this.settings.token) {
+		const token = this.token();
+		if (!this.settings.serverUrl || !token) {
 			if (complain) new Notice(t("notice.noConfig"));
 			return null;
 		}
@@ -724,7 +746,7 @@ export default class LockstepPlugin extends Plugin {
 		}
 		return new SyncClient(
 			this.settings.serverUrl,
-			this.settings.token,
+			token,
 			this.settings.deviceName,
 			this.pathCipher,
 		);
@@ -876,7 +898,7 @@ export default class LockstepPlugin extends Plugin {
 			if (!quiet) new Notice(t("encryption.busy"));
 			return;
 		}
-		const plain = new SyncClient(this.settings.serverUrl, this.settings.token, this.settings.deviceName, null);
+		const plain = new SyncClient(this.settings.serverUrl, this.token(), this.settings.deviceName, null);
 		const started = Date.now();
 		this.setStatus(t("encryption.encrypting"));
 		this.showProgress(t("encryption.encrypting"));

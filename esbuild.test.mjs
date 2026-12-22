@@ -2,7 +2,7 @@
 import esbuild from "esbuild";
 
 await esbuild.build({
-	entryPoints: ["src/diff3.ts", "src/crypto.ts", "src/sync-engine.ts", "src/index-store.ts"],
+	entryPoints: ["src/diff3.ts", "src/crypto.ts", "src/sync-engine.ts", "src/index-store.ts", "src/secrets.ts"],
 	bundle: true,
 	format: "esm",
 	target: "es2022",
