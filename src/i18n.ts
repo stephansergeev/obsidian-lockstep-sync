@@ -80,6 +80,7 @@ const en: Dict = {
 	"config.starting": "Lockstep: the first sync of the .obsidian folder has started.",
 	"config.enabled": "Lockstep: the first sync of the .obsidian folder is done; it now syncs on this device.",
 	"config.arrived": "Lockstep: settings from another device arrived. Reload Obsidian to apply them.",
+	"config.reload": "Reload now",
 	"config.failed": "Lockstep: config sync: {message}",
 	"config.preview.blocked":
 		"Files over the size cap can't sync. Add each one to Exclusions in Lockstep's settings, then preview again.",
@@ -315,6 +316,7 @@ const ru: Dict = {
 	"config.starting": "Lockstep: первая синхронизация папки .obsidian началась.",
 	"config.enabled": "Lockstep: первая синхронизация папки .obsidian завершена; теперь она синхронизируется на этом устройстве.",
 	"config.arrived": "Lockstep: пришли настройки с другого устройства. Перезапусти Obsidian, чтобы они вступили в силу.",
+	"config.reload": "Перезапустить",
 	"config.failed": "Lockstep: синхронизация настроек: {message}",
 	"config.preview.blocked":
 		"Файлы больше лимита не синхронизируются. Добавь каждый в «Исключения» в настройках Lockstep и посмотри ещё раз.",

@@ -45,6 +45,8 @@ export default class LockstepPlugin extends Plugin {
 	private configProblem: { notice: Notice; text: string } | null = null;
 	/** The question about files deleted from .obsidian on this device, while open. */
 	private configDeletions: { notice: Notice; key: string } | null = null;
+	private configArrived: Notice | null = null;
+	private configArrivedTimer: number | null = null;
 	private statusBar: HTMLElement | null = null;
 	private lastStatus = t("status.notConnected");
 	private debounce: number | null = null;
@@ -290,6 +292,7 @@ export default class LockstepPlugin extends Plugin {
 		// running checks this flag between files and stops, so an updated plugin
 		// does not share the vault with its own ghost.
 		this.unloaded = true;
+		if (this.configArrivedTimer !== null) window.clearTimeout(this.configArrivedTimer);
 		if (this.debounce) window.clearTimeout(this.debounce);
 		void this.index.save();
 	}
@@ -803,6 +806,48 @@ export default class LockstepPlugin extends Plugin {
 		button(t("config.deletions.restore"), () => this.configSync.restoreDeletions(paths));
 	}
 
+	/**
+	 * Settings arrived and only take effect after a reload, so the notice stays
+	 * until it is acted on. It waits 3 seconds after the last arrival, so a burst
+	 * of runs (or a plugin arriving over several) shows one notice, not several.
+	 */
+	private askReload(): void {
+		if (this.configArrivedTimer !== null) window.clearTimeout(this.configArrivedTimer);
+		this.configArrivedTimer = window.setTimeout(() => {
+			this.configArrivedTimer = null;
+			if (!this.unloaded) this.showReloadNotice();
+		}, 3000);
+	}
+
+	private showReloadNotice(): void {
+		if (this.configArrived?.containerEl.isConnected) return;
+		const notice = new Notice("", 0);
+		this.configArrived = notice;
+		const el = notice.messageEl;
+		el.empty();
+		el.addClass("lockstep-conflict-notice");
+		el.createDiv({ text: t("config.arrived") });
+		const row = el.createDiv({ cls: "lockstep-conflict-buttons" });
+		const reload = row.createEl("button", { text: t("config.reload"), cls: "mod-cta" });
+		reload.addEventListener("click", (e) => {
+			e.stopPropagation();
+			reload.disabled = true;
+			this.reloadApp();
+		});
+	}
+
+	/**
+	 * Obsidian's own "Reload app without saving". It skips writing in-memory state
+	 * on the way out, which would be the old settings; notes are already on disk,
+	 * since Obsidian saves them as they are typed.
+	 */
+	private reloadApp(): void {
+		const commands = (this.app as unknown as {
+			commands?: { executeCommandById(id: string): boolean };
+		}).commands;
+		if (!commands?.executeCommandById("app:reload")) window.location.reload();
+	}
+
 	/** The same question as for a note, answered by the config engine. */
 	private askConfigConflict(path: string): void {
 		const pending = this.configSync.index.conflicts.find((c) => c.path === path);
@@ -1025,7 +1070,7 @@ export default class LockstepPlugin extends Plugin {
 			else if (report.errors.length === 0) this.clearConfigProblem();
 			// Obsidian and its plugins read their settings at startup and keep them in
 			// memory, so what arrived only takes effect after a reload.
-			if (report.downloaded > 0) new Notice(t("config.arrived"), 12000);
+			if (report.downloaded > 0) this.askReload();
 			return report.errors.length === 0;
 		} catch (e) {
 			this.traceLine(`[config] run failed: ${e instanceof Error ? e.message : String(e)}`);

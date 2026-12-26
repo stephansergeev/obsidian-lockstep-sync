@@ -124,7 +124,10 @@ exclusion list, which is shared with the notes.
   have its own value.
 - **A second token per device**, issued by the server operator.
 - **Applying changes needs a reload:** Obsidian and plugins read their settings at
-  startup. After a run that downloaded anything, a notice says to reload Obsidian.
+  startup. 3 seconds after the last run that downloaded anything, a notice appears and
+  stays until it is dismissed or its *Reload now* button is pressed. The button runs
+  Obsidian's "Reload app without saving", which skips writing Obsidian's in-memory
+  settings on the way out (they would undo what arrived).
   Until then, Obsidian or a plugin saving its settings from memory can write over what
   arrived, and that version then syncs back. There are no per-plugin reload buttons and
   nothing reloads automatically.
