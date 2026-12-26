@@ -40,7 +40,9 @@ does nothing until tapped. All of this is a grep away in a repository this size.
 
 **The token is the access boundary.** Anyone holding a device token can read, write and
 delete in that vault, whatever encryption is set to. Tokens are stored on the server as
-sha256, shown once at issue, and revocable per device.
+sha256, shown once at issue, and revocable per device. On the device the plugin keeps its
+token in Obsidian's secret storage, not in the settings file: the file holds only the name
+of the secret, so a copied or backed-up `data.json` carries no credential.
 
 **Transport is the deployment's job.** The server listens on loopback and expects TLS in
 front of it. Exposed over plain HTTP the token travels in the clear, and no amount of
@@ -48,7 +50,10 @@ content encryption compensates for that.
 
 **The passphrase is stored in the plugin's settings file** inside the vault, unencrypted.
 This is deliberate: the threat being answered is the server, not the device the vault
-already lives on. If somebody has your laptop, they have your notes regardless.
+already lives on. If somebody has your laptop, they have your notes regardless. It is also
+why the passphrase and the token are kept differently: the passphrase is the same on every
+device and hides the vault from the server, while a token belongs to one device and is
+what the server trusts.
 
 **Losing the passphrase costs the server copy, not the notes.** There is no recovery and no
 escrow, and nothing derives the key but the passphrase. What that costs is precise: files on

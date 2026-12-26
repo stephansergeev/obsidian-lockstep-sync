@@ -4,11 +4,14 @@ import {
 	App,
 	Notice,
 	PluginSettingTab,
+	SecretComponent,
 	Setting,
 	type SettingDefinition,
 	type SettingDefinitionItem,
 } from "obsidian";
+import { ConfigPreviewModal } from "./config-preview-modal";
 import { otherSideLabel } from "./conflict-notice";
+import { loadConfigSyncEnabled } from "./local-settings";
 import { t } from "./i18n";
 import { defaultDeviceName } from "./paths";
 import { judgePassphrase } from "./crypto";
@@ -16,7 +19,30 @@ import type LockstepPlugin from "./main";
 
 export interface SyncSettings {
 	serverUrl: string;
-	token: string;
+	/**
+	 * The ID of the secret in Obsidian's secret storage that holds the device token,
+	 * never the token itself.
+	 *
+	 * The token belongs to this one device and is revocable on its own, so it lives in
+	 * storage that stays on the device. The passphrase below is the opposite: the same
+	 * on every device and secret only from the server, so the settings file is fine.
+	 */
+	tokenSecretId: string;
+	/**
+	 * The secret holding this device's token for the config vault, the separate
+	 * server vault the configuration folder syncs to. An ID, like tokenSecretId.
+	 * Whether this device syncs that folder at all is kept on the device.
+	 */
+	configTokenSecretId: string;
+	/**
+	 * Held here for the engine and the client, but saved only in Obsidian's local
+	 * storage on this device, never in the settings file.
+	 *
+	 * It is the author the server records on every change, and a change whose
+	 * revision and author match is skipped as the echo of this device's own upload.
+	 * Two devices sharing a settings file, and so a name, would skip each other's
+	 * edits.
+	 */
 	deviceName: string;
 	/** Paths that never leave this device, whatever else is configured. */
 	excludes: string[];
@@ -46,7 +72,8 @@ export function defaultExcludes(configDir: string): string[] {
 
 export const DEFAULT_SETTINGS: SyncSettings = {
 	serverUrl: "",
-	token: "",
+	tokenSecretId: "",
+	configTokenSecretId: "",
 	deviceName: "",
 	// Filled in at load from the vault's configuration folder; see defaultExcludes.
 	excludes: [".trash/"],
@@ -145,6 +172,12 @@ export class SyncSettingsTab extends PluginSettingTab {
 				name: "",
 				desc: this.plugin.statusLine(),
 				searchable: false,
+			},
+			// Last: opt-in, and set up once per device.
+			{
+				type: "group",
+				heading: t("config.section"),
+				items: this.configItems(),
 			},
 		];
 	}
@@ -385,6 +418,60 @@ export class SyncSettingsTab extends PluginSettingTab {
 		return row.settingEl.createDiv({ cls: "lockstep-progress" });
 	}
 
+	// --- the configuration folder, synced to its own server vault ----------------
+
+	private configItems(): SettingDefinition[] {
+		return [
+			{
+				name: t("config.token.name"),
+				desc: t("config.token.desc"),
+				render: (setting) => {
+					setting.addComponent((el) =>
+						new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.configTokenSecretId)
+							.onChange((id) => {
+								// Another token may open another config vault, which this
+								// device's index knows nothing about: off, and preview again.
+								if (id !== this.plugin.settings.configTokenSecretId) this.plugin.configSync.disable();
+								this.plugin.settings.configTokenSecretId = id;
+								void this.plugin.saveSettings().then(() => this.update());
+							}),
+					);
+				},
+			},
+			{
+				name: t("config.toggle.name"),
+				render: (setting) => this.renderConfigToggle(setting),
+			},
+		];
+	}
+
+	private renderConfigToggle(setting: Setting): void {
+		const config = this.plugin.configSync;
+		if (loadConfigSyncEnabled(this.app)) {
+			setting.setDesc(t("config.toggle.descOn"));
+			setting.addButton((b) =>
+				b.setButtonText(t("config.toggle.off")).onClick(() => {
+					config.disable();
+					this.update();
+				}),
+			);
+			return;
+		}
+		setting.setDesc(config.client() ? t("config.toggle.descOff") : t("config.toggle.noToken"));
+		setting.addButton((b) =>
+			b
+				.setButtonText(t("config.toggle.preview"))
+				.setDisabled(!config.client())
+				.onClick(() =>
+					new ConfigPreviewModal(this.app, config, () => {
+						this.update();
+						void this.plugin.firstConfigRun();
+					}).open(),
+				),
+		);
+	}
+
 	// --- everything typed once and rarely again, most-touched first --------------
 
 	private moreItems(): SettingDefinition[] {
@@ -412,18 +499,17 @@ export class SyncSettingsTab extends PluginSettingTab {
 			{
 				name: t("settings.token.name"),
 				desc: t("settings.token.desc"),
-				// A password field, which the text control does not offer.
+				// The secret picker needs the App, which the declarative controls do not
+				// pass, so it is a render row.
 				render: (setting) => {
-					setting.addText((text) => {
-						text.inputEl.type = "password";
-						text
-							.setPlaceholder("obs_…")
-							.setValue(this.plugin.settings.token)
-							.onChange((v) => {
-								this.plugin.settings.token = v.trim();
+					setting.addComponent((el) =>
+						new SecretComponent(this.app, el)
+							.setValue(this.plugin.settings.tokenSecretId)
+							.onChange((id) => {
+								this.plugin.settings.tokenSecretId = id;
 								void this.plugin.saveSettings();
-							});
-					});
+							}),
+					);
 				},
 			},
 			{

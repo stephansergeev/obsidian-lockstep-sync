@@ -10,6 +10,9 @@ import { VaultCipher, WrongPassphrase, plaintext, type Cipher, type PathCipher, 
 import { t } from "./i18n";
 import { LocalIndex } from "./index-store";
 import { conflictName, defaultDeviceName, sha256, toNFC } from "./paths";
+import { DEVICE_NAME_KEY, loadConfigSyncEnabled, loadDeviceName, saveConfigSyncEnabled } from "./local-settings";
+import { ConfigBlocked, ConfigSync, isTemporaryFailure } from "./config-sync";
+import { migrateToken, readToken, storeToken } from "./secrets";
 import { SyncEngine, type SyncReport } from "./sync-engine";
 import { DEFAULT_SETTINGS, SyncSettingsTab, type SyncSettings, defaultExcludes } from "./settings";
 
@@ -22,6 +25,11 @@ const DEBOUNCE_MS = 2500;
  * does not run in the background, and nobody has a reason to want it slower.
  */
 const SYNC_INTERVAL_MS = 15_000;
+/**
+ * Background runs of the configuration folder are at most this often: each one
+ * walks and stats the whole folder. A manual sync always runs it.
+ */
+const CONFIG_INTERVAL_MS = 60_000;
 
 /** How many journal lines to keep. Enough to cover a bad afternoon, not a month. */
 const JOURNAL_LINES = 2000;
@@ -30,6 +38,15 @@ export default class LockstepPlugin extends Plugin {
 	override settings: SyncSettings = { ...DEFAULT_SETTINGS };
 	index!: LocalIndex;
 	private engine!: SyncEngine;
+	/** Sync of the configuration folder into its own server vault, if this device opted in. */
+	configSync!: ConfigSync;
+	private lastConfigRun = 0;
+	/** The notice about a config sync problem only a person can fix; stays until dismissed. */
+	private configProblem: { notice: Notice; text: string } | null = null;
+	/** The question about files deleted from .obsidian on this device, while open. */
+	private configDeletions: { notice: Notice; key: string } | null = null;
+	private configArrived: Notice | null = null;
+	private configArrivedTimer: number | null = null;
 	private statusBar: HTMLElement | null = null;
 	private lastStatus = t("status.notConnected");
 	private debounce: number | null = null;
@@ -61,6 +78,12 @@ export default class LockstepPlugin extends Plugin {
 	private settledPassphrase: string | null = null;
 	/** Which vault on the server this device is bound to, as the server names it. */
 	private serverVault = "";
+	/**
+	 * A token an older version left in the settings file that the secret store
+	 * refused to take. It stays in the file for the next launch to try again, and is
+	 * used meanwhile, or leaving it there would stop this device syncing.
+	 */
+	private unmovedToken = "";
 	/** Whether the bound server vault holds nothing yet. Cached once it is false. */
 	private serverEmpty: boolean | null = null;
 	/** How many files the server reported last time it was asked. */
@@ -172,6 +195,32 @@ export default class LockstepPlugin extends Plugin {
 		this.statusBar = this.addStatusBarItem();
 		this.setStatus(t("status.index", { files: this.index.size, seq: this.index.lastSeq }));
 
+		this.configSync = new ConfigSync({
+			app: this.app,
+			configDir: this.app.vault.configDir,
+			pluginDir: dir,
+			settings: () => this.settings,
+			token: () => readToken(this.app.secretStorage, this.settings.configTokenSecretId),
+			notesVault: async () => {
+				await this.refreshServerVault();
+				return this.serverVault;
+			},
+			isEnabled: () => loadConfigSyncEnabled(this.app),
+			setEnabled: (on) => saveConfigSyncEnabled(this.app, on),
+			// The same question as for a note, answered by the config engine.
+			onConflict: (path) => this.askConfigConflict(path),
+			onDeletionsPending: (paths) => this.askConfigDeletions(paths),
+			stopped: () => this.unloaded,
+			trace: (line) => this.traceLine(line),
+			log: (message, error) => this.traceLine(`${message}${error ? `: ${String(error)}` : ""}`),
+		});
+		await this.configSync.load();
+		// Config conflicts have no list to come back to, so any still open are asked
+		// about again at every start.
+		this.app.workspace.onLayoutReady(() => {
+			for (const c of this.configSync.index.conflicts) this.askConfigConflict(c.path);
+		});
+
 		this.addCommand({ id: "sync-now", name: t("cmd.sync"), callback: () => void this.syncNow() });
 		this.addCommand({ id: "pull-all", name: t("cmd.pull"), callback: () => void this.pullAll() });
 		this.addCommand({
@@ -194,6 +243,11 @@ export default class LockstepPlugin extends Plugin {
 			id: "restore-deleted",
 			name: t("cmd.restore"),
 			callback: () => this.openRestore(),
+		});
+		this.addCommand({
+			id: "restore-deleted-config",
+			name: t("cmd.restoreConfig"),
+			callback: () => this.openRestoreConfig(),
 		});
 		this.addCommand({
 			id: "reset-index",
@@ -238,26 +292,36 @@ export default class LockstepPlugin extends Plugin {
 		// running checks this flag between files and stops, so an updated plugin
 		// does not share the vault with its own ghost.
 		this.unloaded = true;
+		if (this.configArrivedTimer !== null) window.clearTimeout(this.configArrivedTimer);
 		if (this.debounce) window.clearTimeout(this.debounce);
 		void this.index.save();
 	}
 
 	async loadSettings(): Promise<void> {
-		const saved = (await this.loadData()) as Partial<SyncSettings> | null;
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved ?? {});
-		// The configuration folder is .obsidian by default and something else when
-		// the person chose so, and window state lives inside it under either name.
-		if (!saved?.excludes) this.settings.excludes = defaultExcludes(this.app.vault.configDir);
+		const saved = ((await this.loadData()) as Record<string, unknown> | null) ?? {};
+		// Values an older version kept in the file that belong to this device alone.
+		// They should be gone from disk on the first launch, not on the first settings
+		// change, so the file is saved at once if either moved.
+		const tokenMoved = migrateToken(saved, this.app.secretStorage, this.app.vault.getName());
 		// Named for what this device is, so nobody has to correct an assumption about
 		// what they own before they can start. Whatever they type instead wins.
-		if (!this.settings.deviceName) {
-			this.settings.deviceName = defaultDeviceName();
-			await this.saveData(this.settings);
-		}
+		const device = loadDeviceName(saved, this.app, defaultDeviceName);
+		if (tokenMoved || device.changed) await this.saveData(saved);
+		this.unmovedToken = typeof saved["token"] === "string" ? saved["token"].trim() : "";
+		delete saved["token"];
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, saved, { deviceName: device.name }) as SyncSettings;
+		// The configuration folder is .obsidian by default and something else when
+		// the person chose so, and window state lives inside it under either name.
+		if (!saved["excludes"]) this.settings.excludes = defaultExcludes(this.app.vault.configDir);
 	}
 
 	async saveSettings(): Promise<void> {
-		await this.saveData(this.settings);
+		// Everything but the device name goes to the settings file. The name stays on
+		// this device: two devices sharing one would each skip the other's changes as
+		// echoes of their own uploads.
+		const { deviceName, ...persisted } = this.settings;
+		await this.saveData(this.unmovedToken ? { ...persisted, token: this.unmovedToken } : persisted);
+		this.app.saveLocalStorage(DEVICE_NAME_KEY, deviceName);
 		this.engine?.updateSettings(this.settings);
 	}
 
@@ -538,6 +602,13 @@ export default class LockstepPlugin extends Plugin {
 		const client = this.client();
 		if (!client) throw new Error("not configured");
 		await client.setRetention(days);
+		// The config vault follows the notes vault; it has no setting of its own yet.
+		// Its failure is only traced: the notes vault, the one asked about, is set.
+		try {
+			await this.configSync.client()?.setRetention(days);
+		} catch (e) {
+			this.traceLine(`[config] retention not set: ${e instanceof Error ? e.message : String(e)}`);
+		}
 	}
 
 	/** Drop questions that no longer have two answers. */
@@ -584,8 +655,24 @@ export default class LockstepPlugin extends Plugin {
 			new Notice(t("add.linkBroken"), 8000);
 			return;
 		}
+		// Never into the secret the setting points at: somebody may have picked one
+		// that belongs to another plugin, and storeToken writes over nothing that
+		// holds a different value.
+		let tokenId: string;
+		try {
+			tokenId = storeToken(this.app.secretStorage, token, this.app.vault.getName());
+		} catch (e) {
+			new Notice(
+				t("notice.error", { what: t("add.title"), message: e instanceof Error ? e.message : String(e) }),
+				10000,
+			);
+			return;
+		}
 		this.settings.serverUrl = url;
-		this.settings.token = token;
+		this.settings.tokenSecretId = tokenId;
+		// Left over from a refused move, and older than the token just stored: saved
+		// again, the next launch would move it in and point the setting back at it.
+		this.unmovedToken = "";
 		this.announcedUnreachable = false;
 		this.serverEmpty = null;
 		this.announcedEncryptedVault = false;
@@ -675,6 +762,111 @@ export default class LockstepPlugin extends Plugin {
 		).open();
 	}
 
+	/**
+	 * Files gone from .obsidian on this device are only deleted everywhere once
+	 * somebody says so. The question stays until answered; dismissed, it comes back
+	 * with the next run while the files are still missing.
+	 */
+	private askConfigDeletions(paths: string[]): void {
+		const key = paths.join("\n");
+		const open = this.configDeletions;
+		if (open && open.key === key && open.notice.containerEl.isConnected) return;
+		open?.notice.hide();
+
+		const notice = new Notice("", 0);
+		this.configDeletions = { notice, key };
+		const el = notice.messageEl;
+		el.empty();
+		el.addClass("lockstep-conflict-notice");
+		const shown = paths.slice(0, 10).join("\n") + (paths.length > 10 ? `\n… +${paths.length - 10}` : "");
+		el.createDiv({ text: t("config.deletions.ask", { count: paths.length, files: shown }) });
+		const row = el.createDiv({ cls: "lockstep-conflict-buttons" });
+		const button = (label: string, act: () => Promise<void>) => {
+			const b = row.createEl("button", { text: label });
+			b.addEventListener("click", (e) => {
+				// A click anywhere on a notice dismisses it; the button keeps its own.
+				e.stopPropagation();
+				b.disabled = true;
+				void act()
+					.then(() => {
+						notice.hide();
+						this.configDeletions = null;
+					})
+					.catch((err) => {
+						b.disabled = false;
+						new Notice(t("config.failed", { message: err instanceof Error ? err.message : String(err) }), 10000);
+					});
+			});
+		};
+		button(t("config.deletions.delete"), async () => {
+			this.configSync.approveDeletions(paths);
+			this.lastConfigRun = 0;
+			await this.runConfigSync(false);
+		});
+		button(t("config.deletions.restore"), () => this.configSync.restoreDeletions(paths));
+	}
+
+	/**
+	 * Settings arrived and only take effect after a reload, so the notice stays
+	 * until it is acted on. It waits 3 seconds after the last arrival, so a burst
+	 * of runs (or a plugin arriving over several) shows one notice, not several.
+	 */
+	private askReload(): void {
+		if (this.configArrivedTimer !== null) window.clearTimeout(this.configArrivedTimer);
+		this.configArrivedTimer = window.setTimeout(() => {
+			this.configArrivedTimer = null;
+			if (!this.unloaded) this.showReloadNotice();
+		}, 3000);
+	}
+
+	private showReloadNotice(): void {
+		if (this.configArrived?.containerEl.isConnected) return;
+		const notice = new Notice("", 0);
+		this.configArrived = notice;
+		const el = notice.messageEl;
+		el.empty();
+		el.addClass("lockstep-conflict-notice");
+		el.createDiv({ text: t("config.arrived") });
+		const row = el.createDiv({ cls: "lockstep-conflict-buttons" });
+		const reload = row.createEl("button", { text: t("config.reload"), cls: "mod-cta" });
+		reload.addEventListener("click", (e) => {
+			e.stopPropagation();
+			reload.disabled = true;
+			this.reloadApp();
+		});
+	}
+
+	/**
+	 * Obsidian's own "Reload app without saving". It skips writing in-memory state
+	 * on the way out, which would be the old settings; notes are already on disk,
+	 * since Obsidian saves them as they are typed.
+	 */
+	private reloadApp(): void {
+		const commands = (this.app as unknown as {
+			commands?: { executeCommandById(id: string): boolean };
+		}).commands;
+		if (!commands?.executeCommandById("app:reload")) window.location.reload();
+	}
+
+	/** The same question as for a note, answered by the config engine. */
+	private askConfigConflict(path: string): void {
+		const pending = this.configSync.index.conflicts.find((c) => c.path === path);
+		if (pending) {
+			showConflictNotice(pending, (choice) => this.configSync.engine.resolveConflict(path, choice));
+		}
+	}
+
+	/** The same trash, for the configuration folder's own server vault. */
+	openRestoreConfig(): void {
+		new RestoreModal(
+			this.app,
+			() => this.configSync.engine.deletedFiles(),
+			async (file) => {
+				await this.configSync.engine.restore(file.path, file.rev, file.content_rev);
+			},
+		).open();
+	}
+
 	openRestore(): void {
 		new RestoreModal(
 			this.app,
@@ -707,8 +899,14 @@ export default class LockstepPlugin extends Plugin {
 		this.statusBar?.setText(parts.join(" · "));
 	}
 
+	/** Read on every use, so picking another secret in the settings takes effect at once. */
+	private token(): string {
+		return readToken(this.app.secretStorage, this.settings.tokenSecretId) || this.unmovedToken;
+	}
+
 	private client(complain = true): SyncClient | null {
-		if (!this.settings.serverUrl || !this.settings.token) {
+		const token = this.token();
+		if (!this.settings.serverUrl || !token) {
 			if (complain) new Notice(t("notice.noConfig"));
 			return null;
 		}
@@ -724,7 +922,7 @@ export default class LockstepPlugin extends Plugin {
 		}
 		return new SyncClient(
 			this.settings.serverUrl,
-			this.settings.token,
+			token,
 			this.settings.deviceName,
 			this.pathCipher,
 		);
@@ -838,9 +1036,71 @@ export default class LockstepPlugin extends Plugin {
 		} catch (e) {
 			this.reportError(t("error.sync"), e);
 		} finally {
+			await this.runConfigSync(quiet);
 			this.endProgress(this.lastSummary);
 			await this.flushJournal();
 		}
+	}
+
+	/** Right after opting in: the first run, with a word before and after it. */
+	async firstConfigRun(): Promise<void> {
+		new Notice(t("config.starting"), 6000);
+		this.lastConfigRun = 0;
+		if (await this.runConfigSync(false)) new Notice(t("config.enabled"), 8000);
+	}
+
+	/**
+	 * One run of the configuration folder after each notes pass. Its failures are
+	 * its own: they are reported, and never stop the notes from syncing.
+	 */
+	/** True when a run finished without a failure. */
+	private async runConfigSync(quiet: boolean): Promise<boolean> {
+		if (this.unloaded || this.configSync.engine.busy) return false;
+		if (quiet && Date.now() - this.lastConfigRun < CONFIG_INTERVAL_MS) return false;
+		this.lastConfigRun = Date.now();
+		try {
+			const report = await this.configSync.run(!quiet);
+			if (!report) return false;
+			// A failure that needs a person stays on screen: config sync could otherwise
+			// stop for weeks with nobody knowing. One that looks temporary (offline, the
+			// server down) is only traced; it is retried at the next run anyway.
+			const lasting = report.errors.filter((line) => !isTemporaryFailure(line));
+			if (report.errors.length > 0) this.traceLine(`[config] ${report.errors.join("; ")}`);
+			if (lasting.length > 0) this.showConfigProblem(t("config.failed", { message: lasting.join("\n") }));
+			else if (report.errors.length === 0) this.clearConfigProblem();
+			// Obsidian and its plugins read their settings at startup and keep them in
+			// memory, so what arrived only takes effect after a reload.
+			if (report.downloaded > 0) this.askReload();
+			return report.errors.length === 0;
+		} catch (e) {
+			this.traceLine(`[config] run failed: ${e instanceof Error ? e.message : String(e)}`);
+			if (e instanceof ConfigBlocked) {
+				this.showConfigProblem(
+					e.kind === "lost"
+						? t("config.blocked.lost")
+						: t("config.blocked.tooLarge", { files: e.paths.join("\n") }),
+				);
+			} else if (!isTemporaryFailure(e)) {
+				this.showConfigProblem(t("config.failed", { message: e instanceof Error ? e.message : String(e) }));
+			}
+			return false;
+		}
+	}
+
+	/**
+	 * A notice that stays until it is dismissed. Dismissed while the problem
+	 * remains, it comes back with the next run; it is not stacked meanwhile.
+	 */
+	private showConfigProblem(text: string): void {
+		const shown = this.configProblem;
+		if (shown && shown.text === text && shown.notice.containerEl.isConnected) return;
+		shown?.notice.hide();
+		this.configProblem = { notice: new Notice(text, 0), text };
+	}
+
+	private clearConfigProblem(): void {
+		this.configProblem?.notice.hide();
+		this.configProblem = null;
 	}
 
 	/**
@@ -876,7 +1136,7 @@ export default class LockstepPlugin extends Plugin {
 			if (!quiet) new Notice(t("encryption.busy"));
 			return;
 		}
-		const plain = new SyncClient(this.settings.serverUrl, this.settings.token, this.settings.deviceName, null);
+		const plain = new SyncClient(this.settings.serverUrl, this.token(), this.settings.deviceName, null);
 		const started = Date.now();
 		this.setStatus(t("encryption.encrypting"));
 		this.showProgress(t("encryption.encrypting"));

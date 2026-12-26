@@ -82,6 +82,12 @@ export interface EngineDeps {
 	 */
 	guard: (manual: boolean) => Promise<string>;
 	onConflict: (path: string, copy: string) => void;
+	/**
+	 * False to never merge text line by line: both versions are always kept, as
+	 * for binary files. For settings and plugin code, where a merge that applies
+	 * cleanly can still be broken JSON or two versions of a program spliced together.
+	 */
+	mergeText?: boolean;
 	/** Every file path in the vault right now. Cheap: Obsidian keeps this in memory. */
 	listLocalFiles: () => string[];
 	/** How many files the server holds, or 0 if unknown. Gives a pull a denominator. */
@@ -1164,6 +1170,7 @@ export class SyncEngine {
 		const serverText = decodeText(server.data);
 
 		if (
+			this.deps.mergeText === false ||
 			localText === null ||
 			serverText === null ||
 			localData.byteLength > MERGE_SIZE_LIMIT ||

@@ -18,14 +18,14 @@ const en: Dict = {
 	"settings.serverUrl.desc": "For example https://sync.example.com — without the trailing /v1.",
 	"settings.token.name": "Device token",
 	"settings.token.desc":
-		"Issued by sync-server token add --name <device>. Shown once, on the server.",
+		"Issued by sync-server token add --name <device>, or filled in by a setup link. Kept in Obsidian's secret storage on this device under the name chosen here; the settings file holds only that name.",
 	"settings.serverVault.name": "Syncing with vault",
 	"settings.serverVault.desc":
 		"The name this vault has on the server, which is set when its first token is issued. It is unrelated to what the vault is called in Obsidian: that name never leaves the device.",
 	"settings.serverVault.unknown": "not connected",
 	"settings.device.name": "Device name",
 	"settings.device.desc":
-		"Used in conflict copy names, so you can tell which device an edit came from.",
+		"Used in conflict copy names, so you can tell which device an edit came from. Kept on this device only, not in the settings file.",
 	"settings.excludes.name": "Exclusions",
 	"settings.excludes.desc": "One path or prefix per line. These files never leave this device.",
 
@@ -51,6 +51,47 @@ const en: Dict = {
 	"conflict.gone": "{path} is no longer in the vault",
 	"conflict.pending": "{count} to decide",
 	"cmd.conflicts": "Resolve files changed on both sides",
+	"cmd.restoreConfig": "Restore deleted files in the .obsidian folder",
+	"config.section": "Configuration sync",
+	"config.token.name": "Config vault token",
+	"config.token.desc":
+		"A token for a separate server vault that holds the .obsidian folder: settings, themes, snippets and plugins. Issued by sync-server token add --vault <name>-config --name <device>.",
+	"config.toggle.name": "Sync vault configuration (.obsidian folder)",
+	"config.toggle.descOff": "Off on this device. Preview what would sync before turning it on.",
+	"config.toggle.descOn": "On for this device. Other devices each opt in on their own.",
+	"config.toggle.preview": "Preview",
+	"config.toggle.off": "Turn off",
+	"config.toggle.noToken": "Add a config vault token first.",
+	"config.preview.title": "Sync vault configuration",
+	"config.preview.loading": "Comparing this device's .obsidian folder with the config vault…",
+	"config.preview.intro":
+		"This is what the first sync of the .obsidian folder would do on this device. Nothing is deleted. Files over {max} never sync. Files you do not want synced can be added to Exclusions first.",
+	"config.preview.different": "Different on both sides: {count} ({size})",
+	"config.preview.download": "Download from the server: {count} ({size})",
+	"config.preview.upload": "Upload from this device: {count} ({size})",
+	"config.preview.same": "Already the same: {count} ({size})",
+	"config.preview.tooLarge": "Too large to sync: {count} ({size})",
+	"config.preview.choose":
+		"{count} files differ. Pick which version to keep for all of them. The other version is backed up in this plugin's config-backups folder.",
+	"config.preview.useServer": "Use the server's versions",
+	"config.preview.useLocal": "Use this device's versions",
+	"config.preview.enable": "Turn on",
+	"config.preview.working": "Turning on… The folder is being checked again, which can take a moment.",
+	"config.starting": "Lockstep: the first sync of the .obsidian folder has started.",
+	"config.enabled": "Lockstep: the first sync of the .obsidian folder is done; it now syncs on this device.",
+	"config.arrived": "Lockstep: settings from another device arrived. Reload Obsidian to apply them.",
+	"config.reload": "Reload now",
+	"config.failed": "Lockstep: config sync: {message}",
+	"config.preview.blocked":
+		"Files over the size cap can't sync. Add each one to Exclusions in Lockstep's settings, then preview again.",
+	"config.blocked.tooLarge":
+		"Lockstep: .obsidian sync stopped. These files are over the size cap and are not excluded:\n{files}\nAdd each one to Exclusions in Lockstep's settings. Nothing in .obsidian syncs until then.",
+	"config.deletions.ask":
+		"Lockstep: {count} file(s) were deleted from .obsidian on this device. Delete them on every device too?\n{files}",
+	"config.deletions.delete": "Delete everywhere",
+	"config.deletions.restore": "Bring back here",
+	"config.blocked.lost":
+		"Lockstep: .obsidian sync was turned off on this device because its sync state was lost (the plugin was reinstalled or the folder was reset). Open Lockstep's settings and preview again to turn it back on.",
 	"notice.conflictQueued": "Lockstep: {path} was changed on both sides. Both versions are kept.",
 
 	"settings.retention.name": "Erase deleted files after",
@@ -213,14 +254,14 @@ const ru: Dict = {
 	"settings.serverUrl.desc": "Например https://sync.example.com — без /v1 на конце.",
 	"settings.token.name": "Токен устройства",
 	"settings.token.desc":
-		"Выдаётся командой sync-server token add --name <устройство>. Показывается один раз.",
+		"Выдаётся командой sync-server token add --name <устройство> или заполняется ссылкой настройки. Хранится в хранилище секретов Obsidian на этом устройстве под выбранным здесь именем; в файле настроек только это имя.",
 	"settings.serverVault.name": "Синхронизируется с волтом",
 	"settings.serverVault.desc":
 		"Имя этого волта на сервере, оно задаётся при выдаче первого токена. С именем волта в Obsidian не связано никак: то имя устройство никуда не отправляет.",
 	"settings.serverVault.unknown": "нет соединения",
 	"settings.device.name": "Имя устройства",
 	"settings.device.desc":
-		"Подставляется в имена конфликтных копий, чтобы было видно, откуда правка.",
+		"Подставляется в имена конфликтных копий, чтобы было видно, откуда правка. Хранится только на этом устройстве, не в файле настроек.",
 	"settings.excludes.name": "Исключения",
 	"settings.excludes.desc": "По строке на путь или префикс. Эти файлы не уезжают с устройства.",
 
@@ -246,6 +287,47 @@ const ru: Dict = {
 	"conflict.gone": "{path} больше нет в волте",
 	"conflict.pending": "решить: {count}",
 	"cmd.conflicts": "Разобрать файлы, изменённые с двух сторон",
+	"cmd.restoreConfig": "Восстановить удалённые файлы в папке .obsidian",
+	"config.section": "Синхронизация настроек",
+	"config.token.name": "Токен хранилища настроек",
+	"config.token.desc":
+		"Токен отдельного хранилища на сервере для папки .obsidian: настроек, тем, сниппетов и плагинов. Выдаётся командой sync-server token add --vault <имя>-config --name <устройство>.",
+	"config.toggle.name": "Синхронизировать настройки хранилища (папку .obsidian)",
+	"config.toggle.descOff": "Выключено на этом устройстве. Сначала посмотри, что будет синхронизировано.",
+	"config.toggle.descOn": "Включено на этом устройстве. Остальные устройства включают это сами.",
+	"config.toggle.preview": "Посмотреть",
+	"config.toggle.off": "Выключить",
+	"config.toggle.noToken": "Сначала добавь токен хранилища настроек.",
+	"config.preview.title": "Синхронизация настроек хранилища",
+	"config.preview.loading": "Сравниваю папку .obsidian на этом устройстве с хранилищем настроек…",
+	"config.preview.intro":
+		"Вот что сделает первая синхронизация папки .obsidian на этом устройстве. Ничего не удаляется. Файлы больше {max} не синхронизируются. Ненужные файлы можно сначала добавить в исключения.",
+	"config.preview.different": "Различаются: {count} ({size})",
+	"config.preview.download": "Скачать с сервера: {count} ({size})",
+	"config.preview.upload": "Загрузить с этого устройства: {count} ({size})",
+	"config.preview.same": "Уже совпадают: {count} ({size})",
+	"config.preview.tooLarge": "Слишком большие: {count} ({size})",
+	"config.preview.choose":
+		"Различаются файлы: {count}. Выбери, какую версию оставить для всех. Другая версия сохраняется в папке config-backups этого плагина.",
+	"config.preview.useServer": "Взять версии с сервера",
+	"config.preview.useLocal": "Взять версии с этого устройства",
+	"config.preview.enable": "Включить",
+	"config.preview.working": "Включаю… Папка проверяется ещё раз, это может занять время.",
+	"config.starting": "Lockstep: первая синхронизация папки .obsidian началась.",
+	"config.enabled": "Lockstep: первая синхронизация папки .obsidian завершена; теперь она синхронизируется на этом устройстве.",
+	"config.arrived": "Lockstep: пришли настройки с другого устройства. Перезапусти Obsidian, чтобы они вступили в силу.",
+	"config.reload": "Перезапустить",
+	"config.failed": "Lockstep: синхронизация настроек: {message}",
+	"config.preview.blocked":
+		"Файлы больше лимита не синхронизируются. Добавь каждый в «Исключения» в настройках Lockstep и посмотри ещё раз.",
+	"config.blocked.tooLarge":
+		"Lockstep: синхронизация .obsidian остановлена. Эти файлы больше лимита и не исключены:\n{files}\nДобавь каждый в «Исключения» в настройках Lockstep. До тех пор .obsidian не синхронизируется.",
+	"config.deletions.ask":
+		"Lockstep: на этом устройстве из .obsidian удалено файлов: {count}. Удалить их и на остальных устройствах?\n{files}",
+	"config.deletions.delete": "Удалить везде",
+	"config.deletions.restore": "Вернуть здесь",
+	"config.blocked.lost":
+		"Lockstep: синхронизация .obsidian на этом устройстве выключена, потому что её состояние потеряно (плагин переустановлен или папка сброшена). Открой настройки Lockstep и посмотри предпросмотр ещё раз, чтобы включить её снова.",
 	"notice.conflictQueued": "Lockstep: {path} правили с двух сторон. Обе версии сохранены.",
 	"notice.unreachable":
 		"Lockstep: {url} не отвечает. Проверь адрес в настройках и что сервер запущен. Пока его нет, ничего не теряется: правки ждут здесь и уедут, когда он вернётся.",

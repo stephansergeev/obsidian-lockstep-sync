@@ -34,14 +34,20 @@ export async function startServer() {
 	// and handing it on leaves only a negligible TOCTOU window.
 	const port = await freePort();
 
-	const token = async (name) => {
-		const out = await run(BINARY, ["token", "add", "--data", data, "--vault", "test", "--name", name]);
+	const token = async (name, vault = "test") => {
+		const out = await run(BINARY, ["token", "add", "--data", data, "--vault", vault, "--name", name]);
 		const m = out.match(/(obs_[A-Za-z0-9_-]+)/);
 		if (!m) throw new Error(`no token in output: ${out}`);
 		return m[1];
 	};
 
-	const tokens = { a: await token("device-a"), b: await token("device-b") };
+	const tokens = {
+		a: await token("device-a"),
+		b: await token("device-b"),
+		// The separate vault the configuration folder syncs to.
+		configA: await token("device-a", "test-config"),
+		configB: await token("device-b", "test-config"),
+	};
 
 	const proc = spawn(BINARY, ["serve", "--data", data, "--addr", `127.0.0.1:${port}`], {
 		stdio: ["ignore", "pipe", "pipe"],
@@ -111,7 +117,6 @@ export async function makeDevice(server, name, token, options = {}) {
 
 	const settings = {
 		serverUrl: server.url,
-		token,
 		deviceName: name,
 		excludes: [".index/"],
 		autoSync: true,
