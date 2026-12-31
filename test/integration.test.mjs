@@ -1255,3 +1255,59 @@ test("a pass that unlocks during its own guard still translates every name", asy
 	const names = Object.keys(await b.vault.snapshot()).filter((p) => !p.startsWith(".index"));
 	assert.deepEqual(names, ["notes/plan.md"], `ciphertext names leaked into the vault: ${names}`);
 });
+
+/** Both devices edit the same line, and the phone is left with a question. */
+async function conflicted(t) {
+	const { a, b, cleanup } = await twoDevices();
+	t.after(cleanup);
+	await a.edit("note.md", "shared\n");
+	await a.sync();
+	await b.sync();
+	await a.edit("note.md", "from the mac\n");
+	await b.edit("note.md", "from the phone\n");
+	await a.sync();
+	await b.sync();
+	return { a, b, copy: b.index.conflicts[0].copy };
+}
+
+test("a conflict copy stays on the device that made it", async (t) => {
+	const { a, b, copy } = await conflicted(t);
+
+	// The pass that made the copy never offered it up; the ones after it did (#11).
+	await b.sync();
+	await b.sync();
+	await a.sync();
+
+	assert.equal(b.index.get(copy), undefined, "the copy is not tracked");
+	assert.deepEqual(Object.keys(await a.vault.snapshot()), ["note.md"], "and never reaches the other device");
+	assert.equal(b.engine.isConflictCopy(copy), true, "so the watcher can leave it alone too");
+	assert.equal(b.index.conflicts.length, 1, "while the question is still open");
+});
+
+test("a copy renamed by hand becomes an ordinary file and syncs", async (t) => {
+	const { a, b, copy } = await conflicted(t);
+
+	await b.rename(copy, "kept by hand.md");
+	await b.sync();
+	await a.sync();
+
+	assert.equal(await a.vault.read("kept by hand.md"), "from the phone\n");
+	assert.equal(b.index.conflicts.length, 0);
+});
+
+test("the version not chosen goes to the vault's trash, whichever it was", async (t) => {
+	const theirs = await conflicted(t);
+	await theirs.b.engine.resolveConflict("note.md", "server");
+	assert.equal(await theirs.b.vault.read(`.trash/${theirs.copy}`), "from the phone\n");
+
+	const mine = await conflicted(t);
+	await mine.b.engine.resolveConflict("note.md", "mine");
+	const trashed = (await mine.b.vault.list(".trash")).files;
+	assert.equal(trashed.length, 1);
+	assert.match(trashed[0], /note \(mac /, "named after the device it came from");
+	assert.equal(await mine.b.vault.read(trashed[0]), "from the mac\n");
+
+	await mine.b.sync();
+	await mine.a.sync();
+	assert.deepEqual(Object.keys(await mine.a.vault.snapshot()), ["note.md"], "the trash is not synced");
+});

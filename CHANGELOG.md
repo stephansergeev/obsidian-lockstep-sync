@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.11
+
+A conflict copy no longer spreads to other devices (#11). When two devices change the
+same lines, the one that notices keeps both versions and asks which to keep. The copy it
+makes was meant to stay there until the question is answered, but the next sync took it
+for a new file and uploaded it, so every other device got a duplicate with nothing to
+resolve. Copies waiting for a decision are now left out of sync. A copy you rename becomes
+an ordinary file and syncs.
+
+The version you do not pick now goes to the vault's `.trash` folder instead of being
+deleted, so a wrong tap can be undone (#8). The folder is hidden in Obsidian and is not
+synced.
+
+The README explains how to connect a device by hand, that empty folders are not synced,
+and what "Not encrypted" means for the server's data directory (#15). Only the plugin
+changed, so the server does not need updating.
+
 ## 1.0.10
 
 A file created again at a path that had been deleted never reached the server, and

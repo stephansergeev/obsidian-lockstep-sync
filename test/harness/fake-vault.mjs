@@ -23,6 +23,7 @@ export class FakeVault {
 			mkdir: (p) => this.mkdir(p),
 			remove: (p) => this.remove(p),
 			rename: (from, to) => this.rename(from, to),
+			trashLocal: (p) => this.trashLocal(p),
 			list: (p) => this.list(p),
 			rmdir: (p, recursive) => this.rmdir(p, recursive),
 		};
@@ -66,6 +67,11 @@ export class FakeVault {
 
 	async remove(p) {
 		await fs.rm(this.full(p), { force: true });
+	}
+
+	/** Obsidian's local trash: the file moves into .trash at the vault root. */
+	async trashLocal(p) {
+		await this.rename(p, `.trash/${path.basename(p)}`);
 	}
 
 	async rename(from, to) {

@@ -16,7 +16,8 @@ notes.
   ciphertext names and can read none of it. Encryption can be turned on later.
 - **Conflicts are asked, never decided for you**: edits to different lines merge on their
   own; edits to the same lines keep both versions whole and ask, with each side named
-  after the device it came from. An edit always beats a deletion.
+  after the device it came from. The version you do not pick goes to the vault's `.trash`
+  folder. An edit always beats a deletion.
 - **Deleted files come back**: every device can restore what was deleted, for thirty days
   by default, then the server erases it.
 - **Large vaults and large files**: attachments of hundreds of megabytes, downloaded in
@@ -125,7 +126,19 @@ web: [community.obsidian.md/plugins/lockstep-sync](https://community.obsidian.md
 First device: open the link the installer printed. Every next device: **Link a new
 device** in the settings shows a QR code; the page it opens walks through the steps.
 
+If tapping **Connect** on that page does nothing, connect the device by hand: run
+`sync-server token add --name phone` on the server, then enter the server address and
+the token it prints in the plugin's settings on the device.
+
+Folders travel with the files inside them, so an empty folder does not appear on other
+devices until it holds a file.
+
 ## Encryption
+
+Without a passphrase the plugin says **Not encrypted**, and that is literal. The server
+keeps file contents under hashed names and paths in SQLite, so the data directory shows
+no `.md` files, but anyone who can read that directory can read the notes. If you do not
+trust the machine the server runs on, set a passphrase before the first sync.
 
 Type a passphrase in the settings and notes are sealed on the device with AES-256-GCM
 before they leave, file and folder names included. The key comes from the passphrase

@@ -182,6 +182,16 @@ export class SyncEngine {
 		return this.suppressed.has(path);
 	}
 
+	/**
+	 * True for the copy kept beside a note while somebody decides between the two.
+	 *
+	 * It belongs to this device and to that question. Sent up, it lands on every
+	 * other device as an unexplained duplicate with nothing there to resolve it.
+	 */
+	isConflictCopy(path: string): boolean {
+		return this.deps.index.conflicts.some((c) => toNFC(c.copy) === path);
+	}
+
 	private async write(path: string, data: ArrayBuffer): Promise<void> {
 		this.suppressed.add(path);
 		try {
@@ -951,6 +961,8 @@ export class SyncEngine {
 		for (const path of this.deps.listLocalFiles()) {
 			const normal = toNFC(path);
 			if (this.isExcluded(normal) || this.deps.index.get(normal)) continue;
+			// Untracked on purpose, not unknown.
+			if (this.isConflictCopy(normal)) continue;
 			this.deps.index.set(normal, {
 				base_rev: 0,
 				base_hash: "",
@@ -1280,9 +1292,13 @@ export class SyncEngine {
 	/**
 	 * Apply a person's decision about a conflict.
 	 *
-	 * "mine" sends this device's version up as a new revision. "server" simply drops
-	 * the copy. "merged" writes the three-way merge with its markers into the note so
+	 * "mine" sends this device's version up as a new revision. "server" keeps the note
+	 * as it is. "merged" writes the three-way merge with its markers into the note so
 	 * the two texts can be reconciled by hand in one place.
+	 *
+	 * A version that was not chosen goes to the vault's .trash rather than away for
+	 * good: the buttons sit in a notice, and a wrong tap must not cost anybody a text.
+	 * It moves there before anything is overwritten, so a failure leaves both in place.
 	 */
 	async resolveConflict(path: string, choice: "mine" | "server" | "merged"): Promise<void> {
 		const client = this.deps.client();
@@ -1294,9 +1310,10 @@ export class SyncEngine {
 		const adapter = this.deps.app.vault.adapter;
 
 		if (choice === "server") {
-			if (await adapter.exists(pending.copy)) await adapter.remove(pending.copy);
+			if (await adapter.exists(pending.copy)) await adapter.trashLocal(pending.copy);
 			this.deps.index.clearConflict(path);
 			await this.deps.index.save();
+			this.deps.log(`kept the version of ${path} from the server; the other is in .trash`);
 			return;
 		}
 
@@ -1326,6 +1343,13 @@ export class SyncEngine {
 			data = encodeText(
 				merge3(baseText, mineText, serverText, pending.device, "server").text,
 			);
+		}
+
+		if (choice === "mine" && (await adapter.exists(path))) {
+			const other = conflictName(path, pending.server_device || "server", new Date());
+			await this.write(other, await adapter.readBinary(path));
+			await adapter.trashLocal(other);
+			this.deps.log(`kept the version of ${path} from this device; the other is in .trash`);
 		}
 
 		await this.write(path, data);

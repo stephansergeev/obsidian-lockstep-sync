@@ -754,6 +754,7 @@ export default class LockstepPlugin extends Plugin {
 		const path = toNFC(rawPath);
 		if (this.engine.isSuppressed(path) || this.engine.isExcluded(path)) return;
 		const known = this.index.get(path);
+		if (!known && this.engine.isConflictCopy(path)) return;
 
 		// A path the server has never seen, disappearing. There is nothing to report:
 		// a conflict copy deleted by hand used to end up here, and the plugin would
